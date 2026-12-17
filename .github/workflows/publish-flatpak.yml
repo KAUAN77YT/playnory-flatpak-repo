@@ -148,14 +148,16 @@ jobs:
             --force-clean \
             --disable-rofiles-fuse \
             --disable-updates \
-            --install-deps-from=flathub \
+            --state-dir="$GITHUB_WORKSPACE/.flatpak-builder" \
             --arch=x86_64 \
             --default-branch=stable \
             --gpg-sign="$GPG_FINGERPRINT" \
             --gpg-homedir="$GNUPGHOME" \
             --repo="$GITHUB_WORKSPACE/site/repo" \
-            "$RUNNER_TEMP/playnory-build" \
+            "$GITHUB_WORKSPACE/.flatpak-build" \
             "$GITHUB_WORKSPACE/source/flatpak/com.plataformagamer.desktop.yml"
+
+          echo "Compilação Flatpak concluída."
 
       - name: Finalize and sign repository
         run: |
