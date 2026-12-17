@@ -1,3 +1,4 @@
+
 name: Publish Playnory Flatpak Repository
 
 on:
@@ -47,6 +48,14 @@ jobs:
             exit 1
           fi
 
+          EXPECTED_FINGERPRINT="$(printf '%s' "$GPG_FINGERPRINT" | tr -d '[:space:]' | tr '[:lower:]' '[:upper:]')"
+          GPG_FINGERPRINT="$EXPECTED_FINGERPRINT"
+
+          if [[ ! "$GPG_FINGERPRINT" =~ ^([A-F0-9]{40}|[A-F0-9]{64})$ ]]; then
+            echo "::error::O fingerprint configurado não tem um formato válido."
+            exit 1
+          fi
+
           mkdir -p "$GNUPGHOME"
           chmod 700 "$GNUPGHOME"
 
@@ -76,21 +85,30 @@ jobs:
           gpg --batch --import "$RUNNER_TEMP/private-key.asc"
           gpg --batch --import "$GITHUB_WORKSPACE/public-key.asc"
 
-          PUBLIC_FINGERPRINT="$(gpg --batch --with-colons --show-keys public-key.asc | awk -F: '$1 == "fpr" {print $10; exit}')"
+          PUBLIC_FINGERPRINT="$(gpg --batch --with-colons --show-keys "$GITHUB_WORKSPACE/public-key.asc" | awk -F: '$1 == "fpr" {print $10; exit}' | tr -d '[:space:]' | tr '[:lower:]' '[:upper:]')"
 
-          if [ "$PUBLIC_FINGERPRINT" != "$GPG_FINGERPRINT" ]; then
-            echo "::error::A chave pública não corresponde ao fingerprint."
+          echo "Fingerprint configurado no GitHub: $EXPECTED_FINGERPRINT"
+          echo "Fingerprint encontrado na chave pública: $PUBLIC_FINGERPRINT"
+
+          if [ "$PUBLIC_FINGERPRINT" != "$EXPECTED_FINGERPRINT" ]; then
+            echo "::error::A chave pública não corresponde ao fingerprint configurado."
             exit 1
           fi
+
+          echo "Fingerprint da chave pública confirmado."
 
           PRESET_BIN="$(find /usr -type f -name gpg-preset-passphrase -print -quit 2>/dev/null)"
 
-          SECRET_FINGERPRINT="$(gpg --batch --with-colons --list-secret-keys | awk -F: '$1 == "fpr" {print $10; exit}')"
+          SECRET_FINGERPRINT="$(gpg --batch --with-colons --list-secret-keys | awk -F: '$1 == "fpr" {print $10; exit}' | tr -d '[:space:]' | tr '[:lower:]' '[:upper:]')"
 
-          if [ "$SECRET_FINGERPRINT" != "$GPG_FINGERPRINT" ]; then
-            echo "::error::A chave privada não corresponde ao fingerprint."
+          echo "Fingerprint encontrado na chave privada: $SECRET_FINGERPRINT"
+
+          if [ "$SECRET_FINGERPRINT" != "$EXPECTED_FINGERPRINT" ]; then
+            echo "::error::A chave privada não corresponde ao fingerprint configurado."
             exit 1
           fi
+
+          echo "Fingerprint da chave privada confirmado."
 
           KEYGRIP="$(gpg --batch --with-colons --with-keygrip --list-secret-keys "$GPG_FINGERPRINT" | awk -F: '$1 == "grp" {print $10; exit}')"
 
@@ -119,6 +137,8 @@ jobs:
         run: |
           set -euo pipefail
 
+          GPG_FINGERPRINT="$(printf '%s' "$GPG_FINGERPRINT" | tr -d '[:space:]' | tr '[:lower:]' '[:upper:]')"
+
           test -f source/flatpak/com.plataformagamer.desktop.yml
           test -f source/flatpak/Playnory_0.2.4_amd64.deb
 
@@ -140,6 +160,8 @@ jobs:
       - name: Finalize and sign repository
         run: |
           set -euo pipefail
+
+          GPG_FINGERPRINT="$(printf '%s' "$GPG_FINGERPRINT" | tr -d '[:space:]' | tr '[:lower:]' '[:upper:]')"
 
           flatpak build-update-repo \
             --gpg-sign="$GPG_FINGERPRINT" \
