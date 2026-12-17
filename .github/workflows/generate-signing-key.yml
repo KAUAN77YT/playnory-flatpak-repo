@@ -1,3 +1,4 @@
+
 name: Generate Playnory Flatpak Signing Key
 
 on:
@@ -17,10 +18,13 @@ jobs:
         env:
           PASSPHRASE: ${{ secrets.FLATPAK_GPG_PASSPHRASE }}
         run: |
+          set -euo pipefail
+
           if [ -z "$PASSPHRASE" ]; then
             echo "::error::FLATPAK_GPG_PASSPHRASE não configurada."
             exit 1
           fi
+
           echo "Senha encontrada."
 
       - name: Generate protected GPG key
@@ -50,11 +54,15 @@ jobs:
             exit 1
           fi
 
-          gpg --batch --armor \
+          gpg --batch --yes \
+            --armor \
             --export "$FINGERPRINT" \
             > "$OUT/public-key.asc"
 
-          gpg --batch --armor \
+          gpg --batch --yes \
+            --pinentry-mode loopback \
+            --passphrase "$PASSPHRASE" \
+            --armor \
             --export-secret-keys "$FINGERPRINT" \
             > "$OUT/private-key.asc"
 
