@@ -9,15 +9,20 @@ permissions:
 
 jobs:
   install-test:
-    name: Test installation on Ubuntu
+    name: Install and launch Playnory on Ubuntu
     runs-on: ubuntu-24.04
     timeout-minutes: 30
 
     steps:
-      - name: Install Flatpak
+      - name: Install Flatpak and virtual display
         run: |
           sudo apt-get update
-          sudo apt-get install -y flatpak
+          sudo apt-get install -y \
+            flatpak \
+            xvfb \
+            xdotool \
+            imagemagick \
+            dbus-daemon
 
       - name: Add Flathub runtime repository
         run: |
@@ -59,4 +64,57 @@ jobs:
         run: |
           flatpak info --user com.plataformagamer.desktop
 
-          echo "Playnory instalado com sucesso na nuvem!"
+      - name: Launch Playnory in virtual display
+        run: |
+          set -euo pipefail
+
+          dbus-run-session -- xvfb-run -a bash -c '
+            set -euo pipefail
+
+            flatpak run --user com.plataformagamer.desktop \
+              > "$RUNNER_TEMP/playnory-launch.log" 2>&1 &
+
+            APP_PID=$!
+            WINDOW_ID=""
+
+            for attempt in $(seq 1 45); do
+              WINDOW_ID="$(xdotool search --onlyvisible --name Playnory 2>/dev/null | head -n 1 || true)"
+
+              if [ -n "$WINDOW_ID" ]; then
+                break
+              fi
+
+              if ! kill -0 "$APP_PID" 2>/dev/null; then
+                break
+              fi
+
+              sleep 1
+            done
+
+            if [ -z "$WINDOW_ID" ]; then
+              echo "ERRO: A janela do Playnory não apareceu."
+              cat "$RUNNER_TEMP/playnory-launch.log" || true
+              exit 1
+            fi
+
+            echo "Janela do Playnory encontrada!"
+            echo "Window ID: $WINDOW_ID"
+
+            import -window "$WINDOW_ID" \
+              "$RUNNER_TEMP/playnory-window.png"
+
+            kill "$APP_PID" 2>/dev/null || true
+            flatpak kill --user com.plataformagamer.desktop || true
+
+            echo "Playnory abriu com sucesso no Ubuntu!"
+          '
+
+      - name: Upload launch test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playnory-ubuntu-launch-test
+          path: |
+            ${{ runner.temp }}/playnory-launch.log
+            ${{ runner.temp }}/playnory-window.png
+          if-no-files-found: warn
