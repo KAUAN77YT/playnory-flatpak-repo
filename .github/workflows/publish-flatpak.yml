@@ -1,4 +1,3 @@
-
 name: Publish Playnory Flatpak Repository
 
 on:
@@ -33,6 +32,7 @@ jobs:
         with:
           repository: KAUAN77YT/playnory-source
           ref: main
+          token: ${{ secrets.PLAYNORY_SOURCE_TOKEN }}
           path: source
 
       - name: Prepare GPG signing key
