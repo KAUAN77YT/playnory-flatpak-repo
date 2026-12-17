@@ -71,7 +71,9 @@ jobs:
           dbus-run-session -- xvfb-run -a bash -c '
             set -euo pipefail
 
-            flatpak run --user com.plataformagamer.desktop \
+            flatpak run --user \
+              --env=WEBKIT_DISABLE_COMPOSITING_MODE=1 \
+              com.plataformagamer.desktop \
               > "$RUNNER_TEMP/playnory-launch.log" 2>&1 &
 
             APP_PID=$!
@@ -97,8 +99,8 @@ jobs:
               exit 1
             fi
 
-            echo "Janela do Playnory encontrada!"
-            echo "Window ID: $WINDOW_ID"
+            echo "Janela encontrada. Aguardando renderização..."
+            sleep 10
 
             import -window "$WINDOW_ID" \
               "$RUNNER_TEMP/playnory-window.png"
@@ -106,7 +108,7 @@ jobs:
             kill "$APP_PID" 2>/dev/null || true
             flatpak kill --user com.plataformagamer.desktop || true
 
-            echo "Playnory abriu com sucesso no Ubuntu!"
+            echo "Captura de tela gerada."
           '
 
       - name: Upload launch test evidence
