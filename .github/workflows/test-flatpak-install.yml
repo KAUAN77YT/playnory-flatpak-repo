@@ -1,0 +1,62 @@
+
+name: Test Playnory Flatpak Installation
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  install-test:
+    name: Test installation on Ubuntu
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - name: Install Flatpak
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak
+
+      - name: Add Flathub runtime repository
+        run: |
+          flatpak remote-add --user --if-not-exists \
+            flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+
+      - name: Download Playnory repository descriptor
+        run: |
+          curl --fail --location \
+            --retry 3 \
+            --retry-delay 2 \
+            --retry-all-errors \
+            "https://kauan77yt.github.io/playnory-flatpak-repo/Playnory.flatpakrepo" \
+            -o "$RUNNER_TEMP/Playnory.flatpakrepo"
+
+          test -s "$RUNNER_TEMP/Playnory.flatpakrepo"
+
+      - name: Add official Playnory repository
+        run: |
+          flatpak remote-add --user --if-not-exists \
+            --from playnory "$RUNNER_TEMP/Playnory.flatpakrepo"
+
+          flatpak remotes --user --show-details
+
+      - name: Check published Playnory application
+        run: |
+          flatpak remote-ls --user --app playnory \
+            | tee "$RUNNER_TEMP/playnory-apps.txt"
+
+          grep -F "com.plataformagamer.desktop" \
+            "$RUNNER_TEMP/playnory-apps.txt"
+
+      - name: Install Playnory
+        run: |
+          flatpak install --user --noninteractive \
+            playnory com.plataformagamer.desktop
+
+      - name: Verify installation
+        run: |
+          flatpak info --user com.plataformagamer.desktop
+
+          echo "Playnory instalado com sucesso na nuvem!"
