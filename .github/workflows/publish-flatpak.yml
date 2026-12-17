@@ -1,0 +1,210 @@
+
+name: Publish Playnory Flatpak Repository
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: playnory-flatpak-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build and sign Playnory repository
+    runs-on: ubuntu-24.04
+
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-51
+      options: --privileged
+
+    env:
+      GNUPGHOME: /tmp/playnory-gnupg
+      GPG_FINGERPRINT: ${{ vars.FLATPAK_GPG_FINGERPRINT }}
+
+    steps:
+      - name: Checkout distribution repository
+        uses: actions/checkout@v7
+
+      - name: Checkout Playnory source
+        uses: actions/checkout@v7
+        with:
+          repository: KAUAN77YT/playnory-source
+          ref: main
+          path: source
+
+      - name: Prepare GPG signing key
+        env:
+          GPG_PRIVATE_KEY: ${{ secrets.FLATPAK_GPG_PRIVATE_KEY }}
+          GPG_PASSPHRASE: ${{ secrets.FLATPAK_GPG_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "$GPG_PRIVATE_KEY" ] || [ -z "$GPG_PASSPHRASE" ] || [ -z "$GPG_FINGERPRINT" ]; then
+            echo "::error::GitHub Secrets ou Fingerprint ausente."
+            exit 1
+          fi
+
+          mkdir -p "$GNUPGHOME"
+          chmod 700 "$GNUPGHOME"
+
+          if ! find /usr -type f -name gpg-preset-passphrase -print -quit 2>/dev/null | grep -q .; then
+            if command -v apt-get >/dev/null 2>&1; then
+              apt-get update
+              apt-get install -y gnupg
+            elif command -v dnf >/dev/null 2>&1; then
+              dnf install -y gnupg2
+            else
+              echo "::error::Não foi possível instalar o utilitário GPG."
+              exit 1
+            fi
+          fi
+
+          cat > "$GNUPGHOME/gpg-agent.conf" <<'EOF'
+          allow-preset-passphrase
+          default-cache-ttl 7200
+          max-cache-ttl 7200
+          EOF
+
+          gpgconf --kill gpg-agent || true
+
+          printf '%s' "$GPG_PRIVATE_KEY" > "$RUNNER_TEMP/private-key.asc"
+          chmod 600 "$RUNNER_TEMP/private-key.asc"
+
+          gpg --batch --import "$RUNNER_TEMP/private-key.asc"
+          gpg --batch --import "$GITHUB_WORKSPACE/public-key.asc"
+
+          PUBLIC_FINGERPRINT="$(gpg --batch --with-colons --show-keys public-key.asc | awk -F: '$1 == "fpr" {print $10; exit}')"
+
+          if [ "$PUBLIC_FINGERPRINT" != "$GPG_FINGERPRINT" ]; then
+            echo "::error::A chave pública não corresponde ao fingerprint."
+            exit 1
+          fi
+
+          PRESET_BIN="$(find /usr -type f -name gpg-preset-passphrase -print -quit 2>/dev/null)"
+
+          SECRET_FINGERPRINT="$(gpg --batch --with-colons --list-secret-keys | awk -F: '$1 == "fpr" {print $10; exit}')"
+
+          if [ "$SECRET_FINGERPRINT" != "$GPG_FINGERPRINT" ]; then
+            echo "::error::A chave privada não corresponde ao fingerprint."
+            exit 1
+          fi
+
+          KEYGRIP="$(gpg --batch --with-colons --with-keygrip --list-secret-keys "$GPG_FINGERPRINT" | awk -F: '$1 == "grp" {print $10; exit}')"
+
+          if [ -z "$KEYGRIP" ]; then
+            echo "::error::Keygrip não encontrado."
+            exit 1
+          fi
+
+          gpgconf --launch gpg-agent
+
+          printf '%s\n' "$GPG_PASSPHRASE" | "$PRESET_BIN" --preset "$KEYGRIP"
+
+          printf 'Playnory signing verification\n' > "$RUNNER_TEMP/gpg-test.txt"
+
+          gpg --batch --yes \
+            --local-user "$GPG_FINGERPRINT" \
+            --detach-sign \
+            --output "$RUNNER_TEMP/gpg-test.sig" \
+            "$RUNNER_TEMP/gpg-test.txt"
+
+          gpg --verify "$RUNNER_TEMP/gpg-test.sig" "$RUNNER_TEMP/gpg-test.txt"
+
+          echo "Chave GPG preparada com sucesso."
+
+      - name: Build signed Flatpak repository
+        run: |
+          set -euo pipefail
+
+          test -f source/flatpak/com.plataformagamer.desktop.yml
+          test -f source/flatpak/Playnory_0.2.4_amd64.deb
+
+          mkdir -p "$GITHUB_WORKSPACE/site"
+
+          flatpak-builder \
+            --force-clean \
+            --disable-rofiles-fuse \
+            --disable-updates \
+            --install-deps-from=flathub \
+            --arch=x86_64 \
+            --default-branch=stable \
+            --gpg-sign="$GPG_FINGERPRINT" \
+            --gpg-homedir="$GNUPGHOME" \
+            --repo="$GITHUB_WORKSPACE/site/repo" \
+            "$RUNNER_TEMP/playnory-build" \
+            "$GITHUB_WORKSPACE/source/flatpak/com.plataformagamer.desktop.yml"
+
+      - name: Finalize and sign repository
+        run: |
+          set -euo pipefail
+
+          flatpak build-update-repo \
+            --gpg-sign="$GPG_FINGERPRINT" \
+            --gpg-homedir="$GNUPGHOME" \
+            --title="Playnory" \
+            "$GITHUB_WORKSPACE/site/repo"
+
+          gpg --batch --export "$GPG_FINGERPRINT" \
+            > "$RUNNER_TEMP/playnory-public.gpg"
+
+          GPG_KEY_BASE64="$(base64 -w 0 "$RUNNER_TEMP/playnory-public.gpg")"
+
+          cat > "$GITHUB_WORKSPACE/site/Playnory.flatpakrepo" <<EOF
+          [Flatpak Repo]
+          Title=Playnory
+          Url=https://kauan77yt.github.io/playnory-flatpak-repo/repo/
+          Homepage=https://github.com/KAUAN77YT/playnory-source
+          Comment=Repositório oficial do Playnory
+          Description=Aplicativo social gamer para Linux e SteamOS.
+          GPGKey=$GPG_KEY_BASE64
+          EOF
+
+          cp public-key.asc "$GITHUB_WORKSPACE/site/public-key.asc"
+
+          touch "$GITHUB_WORKSPACE/site/.nojekyll"
+
+          cat > "$GITHUB_WORKSPACE/site/index.html" <<'EOF'
+          <!DOCTYPE html>
+          <html lang="pt-BR">
+          <head>
+            <meta charset="UTF-8">
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+            <title>Playnory - Linux e SteamOS</title>
+          </head>
+          <body>
+            <h1>Playnory</h1>
+            <p>Repositório oficial do Playnory para Linux e SteamOS.</p>
+            <a href="Playnory.flatpakrepo">
+              Adicionar Playnory ao Discover
+            </a>
+          </body>
+          </html>
+          EOF
+
+          echo "Repositório Playnory preparado."
+
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v4
+        with:
+          path: site
+
+  deploy:
+    name: Publish to GitHub Pages
+    needs: build
+    runs-on: ubuntu-24.04
+
+    permissions:
+      pages: write
+      id-token: write
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Deploy Playnory repository
+        id: deployment
+        uses: actions/deploy-pages@v4
