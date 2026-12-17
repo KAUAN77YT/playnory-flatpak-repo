@@ -1,0 +1,75 @@
+name: Generate Playnory Flatpak Signing Key
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  generate-key:
+    name: Generate GPG signing key
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+
+    steps:
+      - name: Check signing passphrase
+        env:
+          PASSPHRASE: ${{ secrets.FLATPAK_GPG_PASSPHRASE }}
+        run: |
+          if [ -z "$PASSPHRASE" ]; then
+            echo "::error::FLATPAK_GPG_PASSPHRASE não configurada."
+            exit 1
+          fi
+          echo "Senha encontrada."
+
+      - name: Generate protected GPG key
+        env:
+          PASSPHRASE: ${{ secrets.FLATPAK_GPG_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+
+          export GNUPGHOME="$RUNNER_TEMP/playnory-gnupg"
+          mkdir -m 700 -p "$GNUPGHOME"
+
+          OUT="$RUNNER_TEMP/playnory-signing-export"
+          mkdir -p "$OUT"
+
+          gpg --batch \
+            --pinentry-mode loopback \
+            --passphrase "$PASSPHRASE" \
+            --quick-generate-key \
+            "Playnory Flatpak Repository" \
+            rsa4096 sign 5y
+
+          FINGERPRINT="$(gpg --batch --with-colons --list-keys |
+            awk -F: '$1 == "fpr" {print $10; exit}')"
+
+          if [ -z "$FINGERPRINT" ]; then
+            echo "::error::Não foi possível obter a impressão digital."
+            exit 1
+          fi
+
+          gpg --batch --armor \
+            --export "$FINGERPRINT" \
+            > "$OUT/public-key.asc"
+
+          gpg --batch --armor \
+            --export-secret-keys "$FINGERPRINT" \
+            > "$OUT/private-key.asc"
+
+          chmod 600 "$OUT/private-key.asc"
+
+          echo "$FINGERPRINT" > "$OUT/fingerprint.txt"
+
+          echo "## Playnory GPG key generated" >> "$GITHUB_STEP_SUMMARY"
+          echo "Fingerprint: $FINGERPRINT" >> "$GITHUB_STEP_SUMMARY"
+          echo "Chave privada exportada com proteção por senha." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload protected key backup
+        uses: actions/upload-artifact@v4
+        with:
+          name: Playnory-GPG-Signing-Key
+          path: ${{ runner.temp }}/playnory-signing-export/
+          if-no-files-found: error
+          retention-days: 1
