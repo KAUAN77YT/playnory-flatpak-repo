@@ -64,6 +64,33 @@ jobs:
         run: |
           flatpak info --user com.plataformagamer.desktop
 
+      - name: Inspect packaged Playnory frontend
+        run: |
+          set -euo pipefail
+
+          APP_DIR="$(flatpak info --show-location --user com.plataformagamer.desktop)"
+          APP_FILES="$APP_DIR/files"
+
+          echo "=== APPLICATION LOCATION ==="
+          echo "$APP_FILES"
+
+          if [ ! -d "$APP_FILES" ]; then
+            echo "ERROR: Flatpak files directory was not found."
+            ls -lah "$APP_DIR"
+            exit 1
+          fi
+
+          echo "=== FRONTEND FILES ==="
+          find "$APP_FILES" -type f \
+            \( -name "index.html" -o -name "*.js" -o -name "*.css" \) \
+            -print
+
+          echo "=== APPLICATION EXECUTABLE ==="
+          ls -lah "$APP_FILES/bin" || true
+
+          echo "=== PLAYNORY LIBRARY ==="
+          ls -lah "$APP_FILES/lib/Playnory" || true
+
       - name: Launch Playnory in virtual display
         run: |
           set -euo pipefail
@@ -96,12 +123,12 @@ jobs:
             done
 
             if [ -z "$WINDOW_ID" ]; then
-              echo "ERRO: A janela do Playnory não apareceu."
+              echo "ERROR: Playnory window did not appear."
               cat "$RUNNER_TEMP/playnory-launch.log" || true
               exit 1
             fi
 
-            echo "Janela encontrada. Aguardando renderização..."
+            echo "Window found. Waiting for rendering..."
             sleep 15
 
             import -window "$WINDOW_ID" \
@@ -110,7 +137,7 @@ jobs:
             kill "$APP_PID" 2>/dev/null || true
             flatpak kill --user com.plataformagamer.desktop || true
 
-            echo "Captura de tela gerada."
+            echo "Screenshot created."
           '
 
       - name: Upload launch test evidence
