@@ -72,7 +72,9 @@ jobs:
             set -euo pipefail
 
             flatpak run --user \
+              --env=WEBKIT_DISABLE_DMABUF_RENDERER=1 \
               --env=WEBKIT_DISABLE_COMPOSITING_MODE=1 \
+              --env=LIBGL_ALWAYS_SOFTWARE=1 \
               com.plataformagamer.desktop \
               > "$RUNNER_TEMP/playnory-launch.log" 2>&1 &
 
@@ -100,7 +102,7 @@ jobs:
             fi
 
             echo "Janela encontrada. Aguardando renderização..."
-            sleep 10
+            sleep 15
 
             import -window "$WINDOW_ID" \
               "$RUNNER_TEMP/playnory-window.png"
